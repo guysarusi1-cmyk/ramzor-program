@@ -15,9 +15,12 @@ function srvFeedbackShort(fb){
     + (fb.placed >= fb.wished ? L('קיבלת את כל מה שביקשת. תודה!', 'حصلت على كل ما طلبت. شكرًا!')
        : L(`עשינו כמיטב יכולתנו לחלק את המשמרות בין כולם. תודה ש${fem ? 'את' : 'אתה'} איתנו!`, 'بذلنا أفضل ما بوسعنا لتوزيع المناوبات بين الجميع. شكرًا لأنك معنا!'));
 }
+// the last day of a row: a long weekend is kept on its Friday and goes on over the Saturday (Guy 2.12.2026, from the pilot)
+const srvRowEnd = r => r.shift === 'L' ? addDays(r.day, 1) : r.day;
 function srvRowLine(r){
   const flags = (r.flags || []).filter(f => f !== 'ok').map(f => SRV_FLAG_WORD[f]).filter(Boolean);          // ("אישר/ה ✓" is the coordinator's own mark, not shown to the instructor: Guy 2026-11-03)
   const hrs = r.from && r.to ? rangeHtml(r.from, r.to) : '';
+  if(r.shift === 'L') return `<b>${dayLabel(r.day)} – ${dayLabel(addDays(r.day, 1))}</b> <span>${SRV_SHIFT_WORD.L}${flags.length ? ` · <em>${flags.join(', ')}</em>` : ''}</span>`;          // (Friday AND Saturday; its hours belong to two days, so no range here)
   return `<b>${dayLabel(r.day)}</b> <span>${SRV_SHIFT_WORD[r.shift] || r.shift} ${hrs}${flags.length ? ` · <em>${flags.join(', ')}</em>` : ''}</span>`;
 }
 // colleagues who could take a shift (the database answers; before scheduling-v5.sql it simply has nothing to add)
@@ -45,8 +48,8 @@ function srvRenderSchedule(body){
   if(!body.isConnected || !portalServerOn || !portalState || !portalState.serverMode) return;                                   // (a screen that finished loading after the person left it, or signed out, must not draw)
   const me = portalMe(), st = portalLoad(), mk = portalUi.month || (portalUi.month = monthKeyOf(srvToday())), m = portalMonth(mk), ctx = portalCtx(mk);
   const today = srvToday(), isInstr = me.role === 'instructor', canChange = isInstr || me.role === 'service';          // (a service girl can ask for a swap or report she cannot come too)
-  const mine = st.rows.filter(r => r.staff === me.id && monthKeyOf(r.day) === mk).sort((a, b) => (a.day + (a.from || '')).localeCompare(b.day + (b.from || '')));
-  const next = st.rows.filter(r => r.staff === me.id && r.day >= today).sort((a, b) => (a.day + (a.from || '')).localeCompare(b.day + (b.from || '')))[0];
+  const mine = st.rows.filter(r => r.staff === me.id && (monthKeyOf(r.day) === mk || monthKeyOf(srvRowEnd(r)) === mk)).sort((a, b) => (a.day + (a.from || '')).localeCompare(b.day + (b.from || '')));
+  const next = st.rows.filter(r => r.staff === me.id && srvRowEnd(r) >= today).sort((a, b) => (a.day + (a.from || '')).localeCompare(b.day + (b.from || '')))[0];
   const notices = st.notices.filter(n => !n.seen);
   const openByAid = {}; st.swaps.filter(s => s.from === me.id && ['open', 'offered'].includes(s.status)).forEach(s => { openByAid[s.aid] = s; });
   // "הצוות כולו": "היום" or "חודש" — the month a week at a time, in the calendar's own grid, with arrows between the weeks (Guy 2026-11-03)
@@ -64,7 +67,7 @@ function srvRenderSchedule(body){
     <details class="pfold" data-fold="mine"${openFold('mine') ? ' open' : ''}>
       <summary><span>המשמרות שלי</span><span class="pcount">${mine.length}</span></summary>
       <div class="pfold-body">${canChange && mine.length ? `<div class="pchange"><button type="button" class="btn ghost small" id="want-change">בקשת החלפה</button></div>` : ''}<div class="pmine">${mine.length ? mine.map(r => {
-        const upcoming = r.day >= today, isNext = next && next.id === r.id, req = openByAid[r.id];
+        const upcoming = srvRowEnd(r) >= today, isNext = next && next.id === r.id, req = openByAid[r.id];
         return `<div class="pmine-row${upcoming ? '' : ' past'}${isNext ? ' next' : ''}">
           <div class="pmine-main">${isNext ? '<span class="pnext-badge">המשמרת הבאה שלך</span>' : ''}${srvRowLine(r)}</div>
           ${req ? `<em class="pst pst-${req.status}">${SWAP_STATUS[req.status]}</em>` : ''}

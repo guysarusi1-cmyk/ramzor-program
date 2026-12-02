@@ -335,9 +335,11 @@ function csMonthCanvas(mk){
   const nm = id => { const p = portalPerson(id); return p ? instrName(p, st.instructors) : '?'; };
   const SH = [{ code:'M', id:'m', bg:'#FFF1CC' }, { code:'A', id:'e', bg:'#DFEBDC' }, { code:'N', id:'n', bg:'#DDE3F1' }].map(s => Object.assign(s, { label:type(s.id).label || '', from:hh(type(s.id).start || '0'), to:hh(type(s.id).end || '0') }));
   const inCol = (r, code) => r.shift === code || (code === 'M' && r.shift === 'S') || (code === 'A' && r.shift === 'L');
+  // (a long weekend is one row on the Friday: it is in the Friday afternoon, and in the Saturday morning and afternoon — Guy 2.12.2026)
+  const onDay = (r, d, code) => (r.day === d && inCol(r, code)) || (r.shift === 'L' && (code === 'M' || code === 'A') && addDays(r.day, 1) === d);
   const INK = '#1F1C17', OTHER = '#1F4E79';
   // the people of a shift, the instructors first; hours by a name only when they are not the hours of the shift
-  const people = (d, s) => { const rs = (st.rows || []).filter(r => r.day === d && inCol(r, s.code)), own = r => r.from && r.to && (hh(r.from) !== s.from || hh(r.to) !== s.to) ? ` ${hh(r.from)} עד ${hh(r.to)}` : '';
+  const people = (d, s) => { const rs = (st.rows || []).filter(r => onDay(r, d, s.code)), own = r => r.shift !== 'L' && r.from && r.to && (hh(r.from) !== s.from || hh(r.to) !== s.to) ? ` ${hh(r.from)} עד ${hh(r.to)}` : '';
     const rank = r => ({ teacher:1, service:2 })[roleOf(r.staff)] || 0;
     return rs.slice().sort((x, y) => rank(x) - rank(y)).map(r => rank(r) ? { t:nm(r.staff) + (r.from && r.to ? ` ${hh(r.from)} עד ${hh(r.to)}` : ''), c:OTHER } : { t:nm(r.staff) + own(r), c:INK }); };
   // words go on from the right and down; a name is never cut. Returns the lines, each a list of [word, colour, x from the right]
@@ -390,9 +392,11 @@ async function csShareImage(mk, week){
   const hh = x => String(parseInt(x, 10));
   const cols = [['M', 'בוקר'], ['A', 'צהריים'], ['N', 'לילה']];
   const inCol = (r, code) => r.shift === code || (code === 'M' && r.shift === 'S') || (code === 'A' && r.shift === 'L');
+  // (a long weekend is one row on the Friday: it is in the Friday afternoon, and in the Saturday morning and afternoon — Guy 2.12.2026)
+  const onDay = (r, d, code) => (r.day === d && inCol(r, code)) || (r.shift === 'L' && (code === 'M' || code === 'A') && addDays(r.day, 1) === d);
   // the instructors, then the teachers and the service girls with their hours (Guy 2026-11-03)
   const cell = (d, code) => {
-    const rs = (st.rows || []).filter(r => r.day === d && inCol(r, code));
+    const rs = (st.rows || []).filter(r => onDay(r, d, code));
     return { main:rs.filter(r => roleOf(r.staff) === 'instructor').map(r => nm(r.staff)),
              other:rs.filter(r => ['teacher', 'service'].includes(roleOf(r.staff))).sort((x, y) => (roleOf(x.staff) === 'teacher' ? 0 : 1) - (roleOf(y.staff) === 'teacher' ? 0 : 1)).map(r => nm(r.staff) + (r.from && r.to ? ` ${hh(r.from)} עד ${hh(r.to)}` : '')) };          // ("8 עד 14": no range to turn round in Hebrew)
   };
