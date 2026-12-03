@@ -9763,9 +9763,12 @@ function srvFeedbackShort(fb){
     + (fb.placed >= fb.wished ? L('קיבלת את כל מה שביקשת. תודה!', 'حصلت على كل ما طلبت. شكرًا!')
        : L(`עשינו כמיטב יכולתנו לחלק את המשמרות בין כולם. תודה ש${fem ? 'את' : 'אתה'} איתנו!`, 'بذلنا أفضل ما بوسعنا لتوزيع المناوبات بين الجميع. شكرًا لأنك معنا!'));
 }
+// the last day of a row: a long weekend is kept on its Friday and goes on over the Saturday (Guy 2.12.2026, from the pilot)
+const srvRowEnd = r => r.shift === 'L' ? addDays(r.day, 1) : r.day;
 function srvRowLine(r){
   const flags = (r.flags || []).filter(f => f !== 'ok').map(f => SRV_FLAG_WORD[f]).filter(Boolean);          // ("אישר/ה ✓" is the coordinator's own mark, not shown to the instructor: Guy 2026-11-03)
   const hrs = r.from && r.to ? rangeHtml(r.from, r.to) : '';
+  if(r.shift === 'L') return `<b>${dayLabel(r.day)} – ${dayLabel(addDays(r.day, 1))}</b> <span>${SRV_SHIFT_WORD.L}${flags.length ? ` · <em>${flags.join(', ')}</em>` : ''}</span>`;          // (Friday AND Saturday; its hours belong to two days, so no range here)
   return `<b>${dayLabel(r.day)}</b> <span>${SRV_SHIFT_WORD[r.shift] || r.shift} ${hrs}${flags.length ? ` · <em>${flags.join(', ')}</em>` : ''}</span>`;
 }
 // colleagues who could take a shift (the database answers; before scheduling-v5.sql it simply has nothing to add)
@@ -9793,8 +9796,8 @@ function srvRenderSchedule(body){
   if(!body.isConnected || !portalServerOn || !portalState || !portalState.serverMode) return;                                   // (a screen that finished loading after the person left it, or signed out, must not draw)
   const me = portalMe(), st = portalLoad(), mk = portalUi.month || (portalUi.month = monthKeyOf(srvToday())), m = portalMonth(mk), ctx = portalCtx(mk);
   const today = srvToday(), isInstr = me.role === 'instructor', canChange = isInstr || me.role === 'service';          // (a service girl can ask for a swap or report she cannot come too)
-  const mine = st.rows.filter(r => r.staff === me.id && monthKeyOf(r.day) === mk).sort((a, b) => (a.day + (a.from || '')).localeCompare(b.day + (b.from || '')));
-  const next = st.rows.filter(r => r.staff === me.id && r.day >= today).sort((a, b) => (a.day + (a.from || '')).localeCompare(b.day + (b.from || '')))[0];
+  const mine = st.rows.filter(r => r.staff === me.id && (monthKeyOf(r.day) === mk || monthKeyOf(srvRowEnd(r)) === mk)).sort((a, b) => (a.day + (a.from || '')).localeCompare(b.day + (b.from || '')));
+  const next = st.rows.filter(r => r.staff === me.id && srvRowEnd(r) >= today).sort((a, b) => (a.day + (a.from || '')).localeCompare(b.day + (b.from || '')))[0];
   const notices = st.notices.filter(n => !n.seen);
   const openByAid = {}; st.swaps.filter(s => s.from === me.id && ['open', 'offered'].includes(s.status)).forEach(s => { openByAid[s.aid] = s; });
   // "הצוות כולו": "היום" or "חודש" — the month a week at a time, in the calendar's own grid, with arrows between the weeks (Guy 2026-11-03)
@@ -9812,7 +9815,7 @@ function srvRenderSchedule(body){
     <details class="pfold" data-fold="mine"${openFold('mine') ? ' open' : ''}>
       <summary><span>המשמרות שלי</span><span class="pcount">${mine.length}</span></summary>
       <div class="pfold-body">${canChange && mine.length ? `<div class="pchange"><button type="button" class="btn ghost small" id="want-change">בקשת החלפה</button></div>` : ''}<div class="pmine">${mine.length ? mine.map(r => {
-        const upcoming = r.day >= today, isNext = next && next.id === r.id, req = openByAid[r.id];
+        const upcoming = srvRowEnd(r) >= today, isNext = next && next.id === r.id, req = openByAid[r.id];
         return `<div class="pmine-row${upcoming ? '' : ' past'}${isNext ? ' next' : ''}">
           <div class="pmine-main">${isNext ? '<span class="pnext-badge">המשמרת הבאה שלך</span>' : ''}${srvRowLine(r)}</div>
           ${req ? `<em class="pst pst-${req.status}">${SWAP_STATUS[req.status]}</em>` : ''}
@@ -10657,9 +10660,11 @@ function csMonthCanvas(mk){
   const nm = id => { const p = portalPerson(id); return p ? instrName(p, st.instructors) : '?'; };
   const SH = [{ code:'M', id:'m', bg:'#FFF1CC' }, { code:'A', id:'e', bg:'#DFEBDC' }, { code:'N', id:'n', bg:'#DDE3F1' }].map(s => Object.assign(s, { label:type(s.id).label || '', from:hh(type(s.id).start || '0'), to:hh(type(s.id).end || '0') }));
   const inCol = (r, code) => r.shift === code || (code === 'M' && r.shift === 'S') || (code === 'A' && r.shift === 'L');
+  // (a long weekend is one row on the Friday: it is in the Friday afternoon, and in the Saturday morning and afternoon — Guy 2.12.2026)
+  const onDay = (r, d, code) => (r.day === d && inCol(r, code)) || (r.shift === 'L' && (code === 'M' || code === 'A') && addDays(r.day, 1) === d);
   const INK = '#1F1C17', OTHER = '#1F4E79';
   // the people of a shift, the instructors first; hours by a name only when they are not the hours of the shift
-  const people = (d, s) => { const rs = (st.rows || []).filter(r => r.day === d && inCol(r, s.code)), own = r => r.from && r.to && (hh(r.from) !== s.from || hh(r.to) !== s.to) ? ` ${hh(r.from)} עד ${hh(r.to)}` : '';
+  const people = (d, s) => { const rs = (st.rows || []).filter(r => onDay(r, d, s.code)), own = r => r.shift !== 'L' && r.from && r.to && (hh(r.from) !== s.from || hh(r.to) !== s.to) ? ` ${hh(r.from)} עד ${hh(r.to)}` : '';
     const rank = r => ({ teacher:1, service:2 })[roleOf(r.staff)] || 0;
     return rs.slice().sort((x, y) => rank(x) - rank(y)).map(r => rank(r) ? { t:nm(r.staff) + (r.from && r.to ? ` ${hh(r.from)} עד ${hh(r.to)}` : ''), c:OTHER } : { t:nm(r.staff) + own(r), c:INK }); };
   // words go on from the right and down; a name is never cut. Returns the lines, each a list of [word, colour, x from the right]
@@ -10712,9 +10717,11 @@ async function csShareImage(mk, week){
   const hh = x => String(parseInt(x, 10));
   const cols = [['M', 'בוקר'], ['A', 'צהריים'], ['N', 'לילה']];
   const inCol = (r, code) => r.shift === code || (code === 'M' && r.shift === 'S') || (code === 'A' && r.shift === 'L');
+  // (a long weekend is one row on the Friday: it is in the Friday afternoon, and in the Saturday morning and afternoon — Guy 2.12.2026)
+  const onDay = (r, d, code) => (r.day === d && inCol(r, code)) || (r.shift === 'L' && (code === 'M' || code === 'A') && addDays(r.day, 1) === d);
   // the instructors, then the teachers and the service girls with their hours (Guy 2026-11-03)
   const cell = (d, code) => {
-    const rs = (st.rows || []).filter(r => r.day === d && inCol(r, code));
+    const rs = (st.rows || []).filter(r => onDay(r, d, code));
     return { main:rs.filter(r => roleOf(r.staff) === 'instructor').map(r => nm(r.staff)),
              other:rs.filter(r => ['teacher', 'service'].includes(roleOf(r.staff))).sort((x, y) => (roleOf(x.staff) === 'teacher' ? 0 : 1) - (roleOf(y.staff) === 'teacher' ? 0 : 1)).map(r => nm(r.staff) + (r.from && r.to ? ` ${hh(r.from)} עד ${hh(r.to)}` : '')) };          // ("8 עד 14": no range to turn round in Hebrew)
   };
@@ -17394,8 +17401,8 @@ function ocPaint(box, d){
   const cellIn = (day, s, rs) => { const can = d.may && ocInWindow(day, s);
     return `${rs.map(nameHtml).join('')}${can ? `<button type="button" class="oc-add" data-oc-cell="${day}|${s}" aria-label="עריכת ${ocShiftWord(s)} ${ocShort(day)}">✎</button>` : ''}`; };
   const dayRow = (day, keep) => {
-    const byShift = ['M', 'S', 'A', 'L', 'N'].map(s => [s, d.rows.filter(r => r.day === day && r.shift === s)]).filter(([s, rs]) => (rs.length || ['M', 'A', 'N'].includes(s)) && (!keep || keep(s)));
-    return `<div class="mcal-wrow${[5, 6].includes(dowOf(day)) ? ' weekend' : ''}${day === isoDate(new Date()) ? ' today' : ''}"><div class="mcal-wrow-day"><b>${DOW_SHORT[dowOf(day)]}</b><span>${ocShort(day)}</span></div><div class="mcal-wrow-cells">${byShift.map(([s, rs]) => `<div class="mcal-wrow-shift"><span class="mcal-wrow-lbl">${ocShiftWord(s)}</span><div class="mcal-cell oc-cell">${cellIn(day, s, rs)}</div></div>`).join('')}</div></div>`; };
+    const byShift = ['M', 'S', 'A', 'L', 'N'].map(s => [s, d.rows.filter(r => (r.day === day && r.shift === s) || (s === 'L' && r.shift === 'L' && addDays(r.day, 1) === day))]).filter(([s, rs]) => (rs.length || ['M', 'A', 'N'].includes(s)) && (!keep || keep(s)));
+    return `<div class="mcal-wrow${[5, 6].includes(dowOf(day)) ? ' weekend' : ''}${day === isoDate(new Date()) ? ' today' : ''}"><div class="mcal-wrow-day"><b>${DOW_SHORT[dowOf(day)]}</b><span>${ocShort(day)}</span></div><div class="mcal-wrow-cells">${byShift.map(([s, rs]) => `<div class="mcal-wrow-shift"><span class="mcal-wrow-lbl">${ocShiftWord(s)}</span><div class="mcal-cell oc-cell">${s === 'L' && rs.length && rs.every(r => r.day !== day) ? rs.map(nameHtml).join('') : cellIn(day, s, rs.filter(r => r.day === day))}</div></div>`).join('')}</div></div>`; };          // (the Saturday of a long weekend: the names of the Friday's row, without the pencil — Guy 2.12.2026)
   // only two views, on a phone and on a computer (Guy 2026-11-04). "שבוע": the seven days side by side, from the right, week after week past the month; "סוף השבוע הקרוב": Thursday night to Sunday morning, as in ocInWindow
   const phoneSched = () => {
     const today = isoDate(new Date()), ws = oc.wkStart || ocSunday(p.from_day), week = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(ws, i)), fri = ocFridayOf(today), end = oc.schedView === 'weekend';
@@ -17404,7 +17411,7 @@ function ocPaint(box, d){
     if(end) return `${seg}${note}<div class="oc-wk-title"><bdi dir="ltr">${ocShort(addDays(fri, -1))}–${ocShort(addDays(fri, 2))}</bdi></div><div class="mcal mcal-wrows">${[-1, 0, 1, 2].map(i => { const day = addDays(fri, i); return dayRow(day, s => ocInWindow(day, s)); }).join('')}</div>`;
     return `${seg}<div class="mcal-weeknav oc-wk-nav"><button type="button" class="mcal-wk" data-oc-wk="-7" aria-label="השבוע הקודם"><bdi dir="ltr">›</bdi></button><b><bdi dir="ltr">${ocShort(week[0])}–${ocShort(week[6])}</bdi></b><button type="button" class="mcal-wk" data-oc-wk="7" aria-label="השבוע הבא"><bdi dir="ltr">‹</bdi></button></div>${note}
       <div class="oc-wk">${week.map(day => `<div class="oc-wk-day${day === today ? ' today' : ''}"><b>${DOW_SHORT[dowOf(day)]}</b><span>${ocShort(day)}</span></div>`).join('')}
-      ${[['M', 'S'], ['A', 'L'], ['N']].map(([s, s2]) => `<div class="oc-wk-band">${ocShiftWord(s)} <bdi dir="ltr">${OC_STD_HOURS[s]}</bdi></div>${week.map(day => { const rs = d.rows.filter(r => r.day === day && (r.shift === s || r.shift === s2)), can = d.may && ocInWindow(day, s), names = rs.map(nameHtml).join(''), cls = `oc-wk-cell${[5, 6].includes(dowOf(day)) ? ' weekend' : ''}`;
+      ${[['M', 'S'], ['A', 'L'], ['N']].map(([s, s2]) => `<div class="oc-wk-band">${ocShiftWord(s)} <bdi dir="ltr">${OC_STD_HOURS[s]}</bdi></div>${week.map(day => { const rs = d.rows.filter(r => (r.day === day && (r.shift === s || r.shift === s2)) || (r.shift === 'L' && (s === 'M' || s === 'A') && addDays(r.day, 1) === day)), can = d.may && ocInWindow(day, s), names = rs.map(nameHtml).join(''), cls = `oc-wk-cell${[5, 6].includes(dowOf(day)) ? ' weekend' : ''}`;
         return can ? `<button type="button" class="${cls} can" data-oc-cell="${day}|${s}" aria-label="עריכת ${ocShiftWord(s)} ${ocShort(day)}">${names}<i aria-hidden="true">✎</i></button>` : `<div class="${cls}">${names}</div>`; }).join('')}`).join('')}</div>`; };
   d.cellIn = cellIn;
   box.innerHTML = `<div class="oc">
